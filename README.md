@@ -1,98 +1,99 @@
 # HypDAE-Lite: A Resource-Optimized Take on HypDAE
 
-Few-shot image generation with hierarchical (hyperbolic) control, aimed at running on modest hardware.
+Few-shot image generation with hierarchical control in hyperbolic space, made to train and run on a consumer GPU.
 
-This project is built on **HypDAE: Hyperbolic Diffusion Autoencoders for Hierarchical Few-shot Image Generation**
+Based on **HypDAE: Hyperbolic Diffusion Autoencoders for Hierarchical Few-shot Image Generation**
 ([arXiv:2411.17784](https://arxiv.org/abs/2411.17784), [official code](https://github.com/lingxiao-li/HypDAE)).
-It is a Minor Project I (MC470502) at NIT Patna, MCA (AI & IoT), 5th semester.
+Minor Project (MC470502), MCA (AI & IoT), NIT Patna.
 
-## Idea in one paragraph
+## Two versions in this repo
 
-HypDAE encodes an image's semantic code (from CLIP) into the Poincaré ball. The distance from the origin acts as an
-*abstraction level*: points near the boundary hold fine-grained identity, points near the centre hold abstract
-concepts. Rescaling the radius and decoding with Stable Diffusion 2.1 gives hierarchical variations of one reference
-image. The official training needs 2 x A800 GPUs (Stage I) and an RTX 4090 (Stage II). **HypDAE-Lite** explores a
-lighter inference path.
+| | [`v1_replication/`](v1_replication) | [`v2_lite/`](v2_lite) |
+|---|---|---|
+| Goal | Reproduce the paper's inference with the official checkpoints | Retrain a compressed HypDAE that fits a 4-6 GB GPU |
+| Backbones | CLIP ViT-L/14 + Stable Diffusion 2.1 | TinyCLIP ViT-8M/16 + TAESD + bk-sdm-tiny UNet |
+| Latent size / depth | 1024-d, 30-layer decoder | 512-d (256-d hyperbolic), 18-layer decoder |
+| Weights | Official Stage I / Stage II checkpoints (not in repo) | Trained here (8.0M trainable params, not in repo) |
+| Hyperbolic ops | `geoopt` (exp/log map, Mobius scaling) | Custom tanh-based projection to the Poincare disk |
+| Control | Rescale radius `r_D` (6.2 -> 0.5) | Random perturbation of radius rho (0.15 -> 0.75) |
+| Notebooks | `inference_hypdae.ipynb`, `full_inference_hypdae.ipynb`, `reverse.ipynb` | `training.ipynb`, `inference.ipynb` |
+| Reported by | Mid-sem report (`docs/mid_sem`) | End-sem report and slides (`docs/end_sem`) |
 
-## Status
+The v1 state is also tagged as `v1-replication` in git history.
 
-| Part | State |
-|---|---|
-| Conceptual demo (CLIP -> exp map -> radius rescale -> log map -> SD 2.1) | Done |
-| Full pipeline with Stage II adapter and pretrained checkpoints | Done (CPU-oriented, needs cleanup) |
-| Checkpoint reverse-engineering (layer shapes, parameter counts) | Done |
-| Mid-semester report and slides | Done |
-| Resource optimization (fp16 / GPU, speed, memory) | **Next** |
-| Quantitative evaluation (FID, LPIPS) | **Not started** |
+## v2 pipeline
+
+![HypDAE-Lite architecture](v2_lite/results/architecture.png)
+
+Frozen (FP16): TinyCLIP, TAESD, bk-sdm-tiny UNet. Trainable (FP32): semantic MLP, transformer encoder, hyperbolic
+linear/decoder, transformer decoder, and a 512->768 conditioning projection. Training minimises the noise-prediction
+MSE of the frozen UNet conditioned on the reconstructed code c'.
 
 ## Repository layout
 
 ```
 hypdae-lite/
-├── notebooks/
-│   ├── inference_hypdae.ipynb        # minimal demo, no trained Stage II weights
-│   ├── full_inference_hypdae.ipynb   # Stage II adapter + checkpoint loading + hierarchical generation
-│   └── reverse.ipynb                 # checkpoint analysis (Stage I .ckpt, Stage II .pt)
-├── analysis/
-│   └── checkpoint_analysis_complete.json   # output of reverse.ipynb
-├── docs/                             # mid-sem report, slides, title page
-├── requirements.txt
+├── v1_replication/        # paper replication (official checkpoints)
+│   ├── notebooks/
+│   ├── analysis/          # checkpoint reverse-engineering output
+│   └── requirements.txt
+├── v2_lite/               # compressed, retrainable version
+│   ├── training.ipynb
+│   ├── inference.ipynb
+│   ├── scripts/           # build_images.py, make_architecture.py
+│   ├── results/           # figures used in the report/slides
+│   └── requirements.txt
+├── docs/
+│   ├── mid_sem/           # mid-sem report, slides, title page
+│   └── end_sem/           # end-sem report and slides
 ├── CONTRIBUTING.md
 └── README.md
 ```
 
-## Setup
+## Quick start (v2)
 
 ```bash
-conda create -n hypdae-lite python=3.10 -y
-conda activate hypdae-lite
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121   # pick your CUDA version
-pip install -r requirements.txt
+conda create -n hypdae-lite python=3.10 -y && conda activate hypdae-lite
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121   # match your CUDA
+pip install -r v2_lite/requirements.txt
+cd v2_lite
 ```
 
-### Files not stored in this repo
-
-Large files are git-ignored. Put them next to the notebooks:
+Expected local (git-ignored) layout inside `v2_lite/`:
 
 ```
-notebooks/
-├── data/animals/animals/<class>/*.jpg                      # Animal Faces dataset
-└── checkpoints/
-    ├── stage-1-animalfaces-epoch=3D000037.ckpt             # official Stage I checkpoint
-    └── stage-2-animalfaces-iteration_52500.pt              # official Stage II checkpoint
+data/train/<class>/*.jpg      # ImageFolder layout
+data/test/<class>/*.jpg
+checkpoints/                  # created by training.ipynb
 ```
 
-Get the checkpoints and dataset links from the [official HypDAE repo](https://github.com/lingxiao-li/HypDAE).
-The base model `Manojb/stable-diffusion-2-1-base` and CLIP `openai/clip-vit-large-patch14` download automatically
-from Hugging Face.
+1. Run `training.ipynb` to train and write `checkpoints/*_hypdae_trainable_weights.pth`.
+2. Run `inference.ipynb` to load checkpoints, generate radius grids and compare init vs final.
 
-## Usage
+For v1 see [`v1_replication/README.md`](v1_replication/README.md).
 
-```bash
-cd notebooks
-jupyter notebook
-```
+## Results so far (v2)
 
-Open `inference_hypdae.ipynb` first (no checkpoints needed), then `full_inference_hypdae.ipynb`.
-Radius targets such as `[6.2, 4.0, 2.0, 0.5]` go from fine-grained identity to abstract.
+Reported in `docs/end_sem/`: about 8.03M trainable parameters, roughly 2 min/epoch on an RTX 3050 Ti laptop GPU
+(the reference configuration did not fit), and qualitative grids at four radii. Sample figures are in `v2_lite/results/`.
 
-## Known issues (good first tasks)
+## Known issues / to reconcile
 
-- `full_inference_hypdae.ipynb` forces `DEVICE="cpu"` but also uses `torch.autocast("cuda")` and `.half()`; make device handling consistent.
-- Stage I is not applied at inference: SD 2.1 base is loaded from Hugging Face and the Stage I MLP / fine-tuned UNet and DDIM-inverted `z_T` are not used.
-- Stage II weights are loaded with `strict=False`; verify no keys are silently skipped.
-- No FID / LPIPS numbers yet; all reported numbers in the docs come from the paper.
+- **Metric naming:** the report's Section 5.8 calls the init-vs-final comparison "FID", but `inference.ipynb` computes
+  a fixed-timestep diffusion loss (init -> final: train 0.1644 -> 0.1596, test 0.2410 -> 0.2303). Either add a real FID
+  computation or rename it in the report.
+- **Config mismatch:** the report lists micro-batch 1, 30 epochs, and 5.67 GB peak VRAM; `training.ipynb` uses
+  micro-batch 64 with 4 accumulation steps, 50 epochs, and logs about 4.6 GB. Keep notebook and report in sync.
+- **Hyperbolic maps:** v2 uses a simplified tanh-based projection and an additive perturbation clamped to norm 0.95,
+  not the paper's full Mobius operations. Document this as a deliberate approximation.
+- **Tiny dataset:** the reported run uses 16 train and 16 test images, so conclusions are qualitative.
+- Checkpoints and data are not in the repo; publish the final `.pth` as a GitHub Release.
 
 ## Team
 
-| Name | Roll No. |
-|---|---|
-| Prashant Kumar Mishra | 2447021 |
-| Shubham Tripathi | 2447045 |
-| Satyam Bhardwaj | 2447052 |
-
-Supervisor: Prof. M P Singh, Department of CSE, NIT Patna.
+Prashant Kumar Mishra (2447021), Shubham Tripathi (2447045), Satyam Bhardwaj (2447052).
+Supervisor: Prof. M P Singh, Dept. of CSE, NIT Patna.
 
 ## Acknowledgements
 
-Based on the work of Li, Fan, Gong and Yue (HypDAE). Uses Stable Diffusion 2.1, OpenAI CLIP, `diffusers`, and `geoopt`.
+Li, Fan, Gong and Yue (HypDAE); Stable Diffusion; OpenAI CLIP; TinyCLIP; TAESD; BK-SDM; `diffusers`; `geoopt`.
