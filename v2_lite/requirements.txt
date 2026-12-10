@@ -1,0 +1,8 @@
+# Install torch / torchvision separately for your CUDA version.
+diffusers
+transformers
+accelerate
+numpy
+matplotlib
+pillow
+jupyter
